@@ -4193,6 +4193,7 @@ def test_openai_compatible_qwen3_next():
                 'openai_chat_supports_document_input': False,
                 'ignore_streamed_leading_whitespace': True,
                 'needs_json_string_tool_returns': True,
+                'supports_forced_tool_choice_with_thinking': False,
             },
             'cerebras': {
                 'json_schema_transformer': InlineDefsJsonSchemaTransformer,
@@ -4295,6 +4296,8 @@ def test_alibaba_qwen():
             'json_schema_transformer': InlineDefsJsonSchemaTransformer,
             'openai_chat_supports_document_input': False,
             'ignore_streamed_leading_whitespace': True,
+            'supports_forced_tool_choice_with_thinking': False,
+            'thinking_enabled_by_default': True,
         }
     )
 
@@ -4309,6 +4312,7 @@ def test_alibaba_qwen_audio():
             'json_schema_transformer': InlineDefsJsonSchemaTransformer,
             'openai_chat_supports_document_input': False,
             'ignore_streamed_leading_whitespace': True,
+            'supports_forced_tool_choice_with_thinking': False,
         }
     )
 

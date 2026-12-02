@@ -1,5 +1,6 @@
 import httpx2
 import pytest
+from pydantic import BaseModel
 
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import UserError
@@ -9,10 +10,17 @@ from ..conftest import TestEnv, try_import
 
 with try_import() as imports_successful:
     import openai
+    from openai.types.chat import ChatCompletionMessage
+    from openai.types.chat.chat_completion_message_function_tool_call import (
+        ChatCompletionMessageFunctionToolCall,
+        Function,
+    )
 
     from pydantic_ai.models.openai import OpenAIChatModel
     from pydantic_ai.providers import infer_provider
     from pydantic_ai.providers.alibaba import AlibabaProvider
+
+    from ..models.mock_openai import MockOpenAI, completion_message, get_mock_chat_completion_kwargs
 
 pytestmark = [
     pytest.mark.skipif(not imports_successful(), reason='openai not installed'),
@@ -121,3 +129,65 @@ async def test_alibaba_document_url_input_not_supported(allow_model_requests: No
 
     with pytest.raises(UserError, match=r'alibaba.*does not support document input'):
         await agent.run(['Summarize this document', DocumentUrl(url='https://example.com/test.pdf')])
+
+
+@pytest.mark.parametrize(
+    'model_name,thinks_by_default',
+    [
+        ('qwen3.6-plus', True),
+        ('qwen3.5-flash-2026-02-23', True),
+        ('qwen3.7-max', True),
+        ('qwq-plus', True),
+        ('qwen3-235b-a22b-thinking-2507', True),
+        ('qwen-plus', False),
+        ('qwen3-max', False),
+    ],
+)
+def test_alibaba_forced_tool_choice_with_thinking_profile(model_name: str, thinks_by_default: bool):
+    profile = AlibabaProvider(api_key='key').model_profile(model_name)
+    assert profile is not None
+    assert profile.get('supports_forced_tool_choice_with_thinking') is False
+    assert profile.get('thinking_enabled_by_default') is thinks_by_default
+
+
+class _City(BaseModel):
+    city: str
+
+
+def _output_tool_call_completion():
+    return completion_message(
+        ChatCompletionMessage(
+            content=None,
+            role='assistant',
+            tool_calls=[
+                ChatCompletionMessageFunctionToolCall(
+                    id='call_1',
+                    type='function',
+                    function=Function(name='final_result', arguments='{"city": "Paris"}'),
+                )
+            ],
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    'model_name,expected_tool_choice',
+    [
+        # Thinks by default on DashScope, which rejects a forced tool choice in thinking mode.
+        ('qwen3.6-plus', 'auto'),
+        ('qwen3.5-flash', 'auto'),
+        # Doesn't think by default, so the output tool can still be forced.
+        ('qwen-plus', 'required'),
+    ],
+)
+async def test_alibaba_output_tool_choice_on_thinking_models(
+    allow_model_requests: None, model_name: str, expected_tool_choice: str
+):
+    mock_client = MockOpenAI.create_mock(_output_tool_call_completion())
+    model = OpenAIChatModel(model_name, provider=AlibabaProvider(openai_client=mock_client))
+    agent = Agent(model, output_type=_City)
+
+    result = await agent.run('Capital of France?')
+
+    assert result.output == _City(city='Paris')
+    assert get_mock_chat_completion_kwargs(mock_client)[0]['tool_choice'] == expected_tool_choice

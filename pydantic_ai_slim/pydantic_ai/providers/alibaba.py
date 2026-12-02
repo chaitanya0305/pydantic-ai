@@ -1,6 +1,7 @@
 from __future__ import annotations as _annotations
 
 import os
+import re
 from typing import overload
 
 from pydantic_ai import ModelProfile
@@ -21,6 +22,11 @@ else:
         AsyncHTTPClient as _OpenAIHTTPClient,
         _OpenAISDKProvider,  # pyright: ignore[reportPrivateUsage]
     )
+
+
+# Models that think unless the request sends `enable_thinking: false`, and models that always think.
+# See https://www.alibabacloud.com/help/en/model-studio/deep-thinking.
+_THINKS_BY_DEFAULT_RE = re.compile(r'qwen3\.[5-8]-(plus|flash|max)|qwq-|qvq-|.*-thinking')
 
 
 class AlibabaProvider(_OpenAISDKProvider):
@@ -51,6 +57,13 @@ class AlibabaProvider(_OpenAISDKProvider):
                 openai_chat_supports_document_input=False,
             ),
             base_profile,
+            # DashScope documents that `tool_choice='required'` and forcing a named function aren't supported in
+            # thinking mode, so an output tool's forced choice falls back to `'auto'` while the model thinks.
+            # See https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions.
+            OpenAIModelProfile(
+                supports_forced_tool_choice_with_thinking=False,
+                thinking_enabled_by_default=bool(_THINKS_BY_DEFAULT_RE.match(model_name)),
+            ),
         )
 
         # For Qwen Omni models, force URI audio input encoding
